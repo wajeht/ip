@@ -7,13 +7,14 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/oschwald/geoip2-golang"
+	"github.com/oschwald/geoip2-golang/v2"
 	"github.com/wajeht/ip/assets"
 )
 
@@ -121,13 +122,21 @@ func ipHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	lat, lon := 0.0, 0.0
+	if record.Location.Latitude != nil {
+		lat = *record.Location.Latitude
+	}
+	if record.Location.Longitude != nil {
+		lon = *record.Location.Longitude
+	}
+
 	switch {
 	case json && geo:
 		response := fmt.Sprintf(`{"ip": "%s", "range": [%f, %f], "country": "%s", "region": "%s", "eu": %t, "timezone": "%s", "city": "%s", "ll": [%f, %f], "metro": %d, "area": %d}`,
-			ip, record.Location.Longitude, record.Location.Latitude,
-			record.Country.IsoCode, record.Subdivisions[0].IsoCode,
+			ip, lon, lat,
+			record.Country.ISOCode, record.Subdivisions[0].ISOCode,
 			record.Country.IsInEuropeanUnion, record.Location.TimeZone,
-			record.City.Names["en"], record.Location.Longitude, record.Location.Latitude,
+			record.City.Names.English, lon, lat,
 			record.Location.MetroCode, record.Location.AccuracyRadius)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
@@ -147,11 +156,11 @@ func ipHandler(w http.ResponseWriter, r *http.Request) {
 
 	case geo:
 		formattedGeo := fmt.Sprintf(`<strong>IP:</strong> %s<br>`, ip)
-		formattedGeo += fmt.Sprintf(`<strong>Country:</strong> %s<br>`, record.Country.IsoCode)
-		formattedGeo += fmt.Sprintf(`<strong>Region:</strong> %s<br>`, record.Subdivisions[0].IsoCode)
-		formattedGeo += fmt.Sprintf(`<strong>City:</strong> %s<br>`, record.City.Names["en"])
-		formattedGeo += fmt.Sprintf(`<strong>Latitude:</strong> %f<br>`, record.Location.Latitude)
-		formattedGeo += fmt.Sprintf(`<strong>Longitude:</strong> %f<br>`, record.Location.Longitude)
+		formattedGeo += fmt.Sprintf(`<strong>Country:</strong> %s<br>`, record.Country.ISOCode)
+		formattedGeo += fmt.Sprintf(`<strong>Region:</strong> %s<br>`, record.Subdivisions[0].ISOCode)
+		formattedGeo += fmt.Sprintf(`<strong>City:</strong> %s<br>`, record.City.Names.English)
+		formattedGeo += fmt.Sprintf(`<strong>Latitude:</strong> %f<br>`, lat)
+		formattedGeo += fmt.Sprintf(`<strong>Longitude:</strong> %f<br>`, lon)
 		formattedGeo += fmt.Sprintf(`<strong>Timezone:</strong> %s<br>`, record.Location.TimeZone)
 		formattedGeo += fmt.Sprintf(`<strong>Metro Code:</strong> %d<br>`, record.Location.MetroCode)
 		formattedGeo += fmt.Sprintf(`<strong>Area Code:</strong> %d<br>`, record.Location.AccuracyRadius)
@@ -216,9 +225,9 @@ func LookupLocation(ipStr string) (*geoip2.City, error) {
 
 	defer db.Close()
 
-	ip := net.ParseIP(ipStr)
+	ip, err := netip.ParseAddr(ipStr)
 
-	if ip == nil {
+	if err != nil {
 		return nil, fmt.Errorf("invalid IP address: %s", ipStr)
 	}
 
